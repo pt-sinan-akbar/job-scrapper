@@ -46,10 +46,11 @@ def test_content_filter_runs_before_cap():
         fields=frozenset({"title", "location"}),  # no "requirements" → no detail fetch
         max_age_hours=None,
         content_filter={"location": ["jakarta"]},
-    ).filtered
+    )
 
-    assert out["count"] == 2
-    assert all("jakarta" in j["location"].lower() for j in out["jobs"])
+    filtered = out.filtered
+    assert len(out.kept_jobs) == filtered["count"] == 2
+    assert all("jakarta" in j["location"].lower() for j in filtered["jobs"])
 
 
 def test_max_age_runs_before_cap():
