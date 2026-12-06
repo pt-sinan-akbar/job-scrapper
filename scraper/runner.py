@@ -21,6 +21,7 @@ from .config_loader import (
     build_keyword_slug,
     read_concurrency_from_env,
 )
+from .duplicate_jobs import ScrapedJob, find_duplicate_job_positions
 from .html_downloaders import (
     CloudscraperHtmlDownloader,
     CurlCffiHtmlDownloader,
@@ -55,6 +56,7 @@ _ReadRequirementsViaApi = Callable[[Job], str | None]
 class FilteredAndRawPayloads:
     filtered: Payload
     raw: Payload
+    kept_jobs: tuple[Job, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -117,7 +119,10 @@ def scrape_all_sites(
         requested_location,
         requested_max_age_hours,
     )
-    return RunResult(exit_code=0, results=MappingProxyType(payloads_by_keyword_site_pair))
+    payloads_without_duplicates = _drop_duplicate_jobs_across_pairs(
+        payloads_by_keyword_site_pair, sites_to_scrape, cleaned_keywords
+    )
+    return RunResult(exit_code=0, results=MappingProxyType(payloads_without_duplicates))
 
 
 def strip_and_drop_blank_keywords(keywords: Iterable[str] | None) -> list[str]:
@@ -173,7 +178,7 @@ def scrape_site_for_keyword(
         jobs, unfiltered_jobs, keyword, fields, max_age_hours, content_filter
     )
     _LOG.info("[%s] done with %d job(s)", label, filtered_payload["count"])
-    return FilteredAndRawPayloads(filtered=filtered_payload, raw=raw_payload)
+    return FilteredAndRawPayloads(filtered=filtered_payload, raw=raw_payload, kept_jobs=tuple(jobs))
 
 
 def build_api_search_and_requirements_functions(
@@ -341,6 +346,58 @@ def _scrape_keyword_site_pair(
     except Exception as exc:
         _LOG.exception("[%s:%s] pair crashed", site_name, build_keyword_slug(keyword))
         return build_keyword_site_pair_error_payloads(keyword, f"crashed: {type(exc).__name__}")
+
+
+def _drop_duplicate_jobs_across_pairs(
+    payloads_by_keyword_site_pair: dict[KeywordSitePair, FilteredAndRawPayloads],
+    site_order: list[str],
+    keyword_order: list[str],
+) -> dict[KeywordSitePair, FilteredAndRawPayloads]:
+    scraped_jobs = _list_scraped_jobs(payloads_by_keyword_site_pair)
+    duplicate_job_positions = find_duplicate_job_positions(scraped_jobs, site_order, keyword_order)
+    if not duplicate_job_positions:
+        return payloads_by_keyword_site_pair
+    payloads_without_duplicates: dict[KeywordSitePair, FilteredAndRawPayloads] = {}
+    for keyword_site_pair, filtered_and_raw_payloads in payloads_by_keyword_site_pair.items():
+        payloads_without_duplicates[keyword_site_pair] = _remove_jobs_at_positions(
+            keyword_site_pair, filtered_and_raw_payloads, duplicate_job_positions
+        )
+    return payloads_without_duplicates
+
+
+def _list_scraped_jobs(
+    payloads_by_keyword_site_pair: dict[KeywordSitePair, FilteredAndRawPayloads],
+) -> list[ScrapedJob]:
+    scraped_jobs: list[ScrapedJob] = []
+    for keyword_site_pair, filtered_and_raw_payloads in payloads_by_keyword_site_pair.items():
+        for position, job in enumerate(filtered_and_raw_payloads.kept_jobs):
+            scraped_jobs.append(ScrapedJob(keyword_site_pair, position, job))
+    return scraped_jobs
+
+
+def _remove_jobs_at_positions(
+    keyword_site_pair: KeywordSitePair,
+    filtered_and_raw_payloads: FilteredAndRawPayloads,
+    duplicate_job_positions: set[tuple[KeywordSitePair, int]],
+) -> FilteredAndRawPayloads:
+    remaining_jobs: list[Job] = []
+    for position, job in enumerate(filtered_and_raw_payloads.kept_jobs):
+        if (keyword_site_pair, position) in duplicate_job_positions:
+            continue
+        remaining_jobs.append(job)
+    if len(remaining_jobs) == len(filtered_and_raw_payloads.kept_jobs):
+        return filtered_and_raw_payloads
+    saved_fields = frozenset(filtered_and_raw_payloads.filtered["fields"])
+    filtered_payload = {
+        **filtered_and_raw_payloads.filtered,
+        "count": len(remaining_jobs),
+        "jobs": pick_allowed_fields_from_jobs(remaining_jobs, saved_fields),
+    }
+    return FilteredAndRawPayloads(
+        filtered=filtered_payload,
+        raw=filtered_and_raw_payloads.raw,
+        kept_jobs=tuple(remaining_jobs),
+    )
 
 
 def _pick_search_locations(site_config: SiteConfig, requested_location: str | None) -> list[str]:

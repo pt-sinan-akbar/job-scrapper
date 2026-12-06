@@ -412,6 +412,11 @@ def scrape_jobs(
                 posted_date, posted_at, work_type, employment_type,
                 experience_level, job_id, requirements. A value the site cannot
                 extract is null.
+                A job is listed once per scrape: a copy found on another site
+                or under another keyword is dropped, matched by site and
+                job_id, by URL, or by company, title and location, and the copy
+                with the most filled fields stays. A site can then list fewer
+                jobs than its limit. raw_results keep every copy.
             errors: list of {keyword, site, reason, attempts?} for any pair
                 that failed. Presence of entries here means ok=false.
                 reason values include "fetch failed" (the search page
