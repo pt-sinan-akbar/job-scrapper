@@ -35,6 +35,7 @@ from scraper.job_settings import (
 )
 from scraper.log import get_scraper_logger as _get_scraper_logger
 from scraper.log import hide_proxy_password as _hide_proxy_password
+from scraper.lookup.service import build_job_post_lookup
 from scraper.max_age import build_unknown_max_age_message, is_max_age_option, list_max_age_options
 from scraper.runner import (
     KEYWORDS_REQUIRED,
@@ -492,6 +493,14 @@ def scrape_jobs(
     else:
         logger.info("scrape_jobs: save_run is off, skipping mongo insert")
     return {**scrape_response, "mongo_id": mongo_id, **optional_raw_results}
+
+
+@mcp.tool()
+def look_up_job(url: str) -> dict[str, Any]:
+    _get_scraper_logger().info("look_up_job called url=%s", url)
+    lookup_outcome = build_job_post_lookup().look_up_job(url)
+    _get_scraper_logger().info("look_up_job status=%s", lookup_outcome.status)
+    return lookup_outcome.to_dict()
 
 
 def main() -> None:
