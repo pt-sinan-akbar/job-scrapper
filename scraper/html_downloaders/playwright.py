@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import time
+from collections.abc import Callable
+from typing import Any
 
 from ..config import USER_AGENT
 from ..log import get_scraper_logger, hide_proxy_password
@@ -10,11 +12,28 @@ from .base import HtmlDownloadAttempt, detect_challenge
 _LOG = get_scraper_logger()
 
 
+class GuardedRouteHandler:
+    def __init__(self, url_guard: Callable[[str], bool]) -> None:
+        self._url_guard = url_guard
+
+    def __call__(self, route: Any) -> None:
+        if self._url_guard(route.request.url):
+            route.continue_()
+            return
+        _LOG.warning("[playwright] blocked request to %s", route.request.url)
+        route.abort()
+
+
 class PlaywrightHtmlDownloader:
     name = "playwright"
 
-    def __init__(self, proxy: str | None = None) -> None:
+    def __init__(
+        self,
+        proxy: str | None = None,
+        url_guard: Callable[[str], bool] | None = None,
+    ) -> None:
         self._proxy = proxy
+        self._url_guard = url_guard
 
     def download_html(self, url: str) -> tuple[str | None, HtmlDownloadAttempt]:
         try:
@@ -59,6 +78,8 @@ class PlaywrightHtmlDownloader:
                 if self._proxy:
                     context_kwargs["proxy"] = {"server": self._proxy}
                 context = browser.new_context(**context_kwargs)
+                if self._url_guard is not None:
+                    context.route("**/*", GuardedRouteHandler(self._url_guard))
                 page = context.new_page()
                 if stealth_v2 is not None:
                     stealth_v2().apply_stealth_sync(page)

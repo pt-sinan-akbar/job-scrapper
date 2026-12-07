@@ -4,7 +4,7 @@ import threading
 from typing import Any
 
 from ..types import Job, empty_job
-from .client import ApiClient, graphql_data
+from .client import ApiClient, ApiError, graphql_data
 from .draftjs import draftjs_to_markdown
 from .window import to_utc_iso
 
@@ -34,6 +34,19 @@ query searchJobsV3($data: JobSearchConditionInput!) {
 DETAIL_QUERY = """
 query getJobById($id: String!) {
   getJobById(id: $id) { descriptionJsonString }
+}
+"""
+
+LOOKUP_QUERY = """
+query getJobById($id: String!) {
+  getJobById(id: $id) {
+    id title createdAt type workArrangementOption
+    minYearsOfExperience maxYearsOfExperience
+    company { id name }
+    location { formattedName parents { formattedName level } }
+    salaries { minAmount maxAmount CurrencyCode salaryMode }
+    descriptionJsonString
+  }
 }
 """
 
@@ -145,3 +158,11 @@ class GlintsApi:
             return None
         found = graphql_data(self._post("getJobById", DETAIL_QUERY, {"id": job_id}), "getJobById")
         return draftjs_to_markdown(found.get("descriptionJsonString"))
+
+    def look_up(self, job_id: str) -> Job:
+        found = graphql_data(self._post("getJobById", LOOKUP_QUERY, {"id": job_id}), "getJobById")
+        job = _to_job(found)
+        if job is None:
+            raise ApiError("bad_shape", "job has no title or company")
+        job["requirements"] = draftjs_to_markdown(found.get("descriptionJsonString"))
+        return job

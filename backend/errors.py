@@ -67,6 +67,16 @@ class ConfigInvalidError(AppError):
     default_message = "That config is not valid."
 
 
+class JobUrlRejectedError(AppError):
+    status_code = 422
+    default_message = "This link can't be opened. Use a public http or https job link"
+
+
+class JobPostUnreadableError(AppError):
+    status_code = 422
+    default_message = "Couldn't read job details from this link. Fill the fields by hand"
+
+
 class TooManyAttemptsError(AppError):
     status_code = 429
     default_message = "Too many tries. Try again in a few minutes."

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from ..sites.linkedin import LinkedinScraper
 from ..types import Job
-from .client import ApiClient
+from .client import ApiClient, ApiError
 from .window import seconds_window
 
 SEARCH_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+JOB_POSTING_URL = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}"
+JOB_VIEW_URL = "https://www.linkedin.com/jobs/view/{job_id}/"
 PAGE_SIZE = 10  # fixed by LinkedIn's guest endpoint
 MAX_PAGES = 5
 
@@ -41,3 +43,18 @@ class LinkedinApi:
 
     def detail(self, job: Job) -> str | None:
         return None  # no detail API; the runner fetches the job page
+
+    def look_up(self, job_id: str) -> Job:
+        try:
+            job = self._read_job_page(JOB_POSTING_URL.format(job_id=job_id))
+        except ApiError:
+            job = self._read_job_page(JOB_VIEW_URL.format(job_id=job_id))
+        job["job_id"] = job_id
+        return job
+
+    def _read_job_page(self, page_url: str) -> Job:
+        html = self._client.get_text(page_url)
+        job = self._parser.parse_job_page(html)
+        if job is None:
+            raise ApiError("bad_shape", "job page has no title or company")
+        return job

@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import re
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from ..types import Job, empty_job
+from ._dates import parse_to_iso
 from ._markdown import html_to_markdown
 from .base import Scraper
 
+_NO_SENIORITY_TEXT = "not applicable"
+_SENIORITY_HEADING = "seniority level"
+_EMPLOYMENT_TYPE_HEADING = "employment type"
 _JOB_ID_RE = re.compile(r"/jobs/view/[^/]*?-?(\d{6,})(?:/|\?|$)")
 
 
@@ -16,6 +20,28 @@ def _extract_job_id(url: str | None) -> str | None:
         return None
     match = _JOB_ID_RE.search(url)
     return match.group(1) if match else None
+
+
+def _read_text(element: Tag | None) -> str | None:
+    if element is None:
+        return None
+    return element.get_text(" ", strip=True) or None
+
+
+def _read_job_criteria(soup: BeautifulSoup) -> dict[str, str]:
+    criteria: dict[str, str] = {}
+    for criterion in soup.select(".description__job-criteria-item"):
+        heading = _read_text(criterion.select_one("h3"))
+        value = _read_text(criterion.select_one("span"))
+        if heading and value:
+            criteria[heading.lower()] = value
+    return criteria
+
+
+def _to_lower_snake(value: str | None) -> str | None:
+    if not value:
+        return None
+    return value.lower().replace(" ", "_").replace("-", "_")
 
 
 class LinkedinScraper(Scraper):
@@ -34,6 +60,24 @@ class LinkedinScraper(Scraper):
                 if text:
                     return text
         return None
+
+    def parse_job_page(self, html: str) -> Job | None:
+        soup = BeautifulSoup(html, "lxml")
+        title = _read_text(soup.select_one(".top-card-layout__title"))
+        company = _read_text(soup.select_one(".topcard__org-name-link"))
+        if not title or not company:
+            return None
+        job = empty_job(self.name, title, company)
+        job["location"] = _read_text(soup.select_one(".topcard__flavor--bullet"))
+        job["posted_date"] = _read_text(soup.select_one(".posted-time-ago__text"))
+        job["posted_at"] = parse_to_iso(job["posted_date"])
+        criteria = _read_job_criteria(soup)
+        job["employment_type"] = _to_lower_snake(criteria.get(_EMPLOYMENT_TYPE_HEADING))
+        seniority = criteria.get(_SENIORITY_HEADING)
+        if seniority and seniority.lower() != _NO_SENIORITY_TEXT:
+            job["experience_level"] = seniority.lower()
+        job["requirements"] = self.parse_detail(html)
+        return job
 
     def parse(self, html: str) -> list[Job]:
         soup = BeautifulSoup(html, "lxml")

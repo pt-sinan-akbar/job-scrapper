@@ -20,6 +20,7 @@ from mcp_server import discord_tools, server
 LOG = logging.getLogger("scraper-ui")
 READ_TIMEOUT_SECONDS = 5.0
 WRITE_TIMEOUT_SECONDS = 10.0
+LOOKUP_TIMEOUT_SECONDS = 60.0
 SCRAPE_TIMEOUT_SECONDS = 1800.0
 DISCORD_CALL_TIMEOUT_SECONDS = 20.0
 DISCORD_SEND_TIMEOUT_SECONDS = 180.0
@@ -43,6 +44,7 @@ LOCAL_TOOL_FUNCTIONS: tuple[Callable[..., Any], ...] = (
     server.get_config,
     server.update_config,
     server.scrape_jobs,
+    server.look_up_job,
     *discord_tools.DISCORD_TOOLS,
 )
 
@@ -94,6 +96,9 @@ class ScraperClient:
     ) -> dict[str, Any]:
         arguments = _build_scrape_arguments(sites, keywords, location, max_age_hours)
         return await self._gateway.call("scrape_jobs", arguments, SCRAPE_TIMEOUT_SECONDS)
+
+    async def look_up_job(self, url: str) -> dict[str, Any]:
+        return await self._gateway.call("look_up_job", {"url": url}, LOOKUP_TIMEOUT_SECONDS)
 
     async def read_sites(self) -> CachedRead:
         return await self._read_with_cache("list_sites")

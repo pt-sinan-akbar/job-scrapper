@@ -28,6 +28,26 @@ query jobDetails($jobId: ID!, $jobDetailsViewedCorrelationId: String!, $sessionI
 }
 """
 
+LOOKUP_QUERY = """
+query jobDetails($jobId: ID!, $jobDetailsViewedCorrelationId: String!, $sessionId: String!) {
+  jobDetails(
+    id: $jobId
+    tracking: {channel: "WEB", jobDetailsViewedCorrelationId: $jobDetailsViewedCorrelationId, sessionId: $sessionId}
+  ) {
+    job {
+      id
+      title
+      advertiser { id name }
+      location { label }
+      salary { label }
+      workTypes { label }
+      listedAt { dateTimeUtc }
+      content(platform: WEB)
+    }
+  }
+}
+"""
+
 
 def _company(item: dict[str, Any]) -> str | None:
     advertiser = item.get("advertiser")
@@ -85,6 +105,41 @@ def _to_job(item: dict[str, Any]) -> Job | None:
     job["posted_date"] = item.get("listingDateDisplay") or None
     job["employment_type"] = _employment_type(item)
     job["work_type"] = _work_type(item)
+    return job
+
+
+def _read_label(node: Any) -> str | None:
+    if not isinstance(node, dict):
+        return None
+    label = node.get("label")
+    if not isinstance(label, str):
+        return None
+    cleaned_label = label.replace("\u00a0", " ").strip()
+    return cleaned_label or None
+
+
+def _lookup_node_to_job(job_node: dict[str, Any]) -> Job:
+    title = job_node.get("title")
+    advertiser = job_node.get("advertiser")
+    advertiser_data: dict[str, Any] = advertiser if isinstance(advertiser, dict) else {}
+    company = advertiser_data.get("name")
+    if not title or not company:
+        raise ApiError("bad_shape", "job has no title or advertiser name")
+    job = empty_job("jobstreet", str(title).strip(), str(company).strip())
+    job_id = str(job_node["id"]) if job_node.get("id") else None
+    job["job_id"] = job_id
+    job["url"] = f"https://id.jobstreet.com/id/job/{job_id}" if job_id else None
+    job["company_id"] = str(advertiser_data["id"]) if advertiser_data.get("id") else None
+    job["location"] = _read_label(job_node.get("location"))
+    job["salary"] = _read_label(job_node.get("salary"))
+    listed_at = job_node.get("listedAt")
+    listed_at_utc = listed_at.get("dateTimeUtc") if isinstance(listed_at, dict) else None
+    job["posted_at"] = to_utc_iso(listed_at_utc)
+    job["posted_date"] = job["posted_at"]
+    work_type_label = _read_label(job_node.get("workTypes"))
+    job["employment_type"] = work_type_label.lower().replace(" ", "_") if work_type_label else None
+    content = job_node.get("content")
+    job["requirements"] = html_to_markdown(content) if isinstance(content, str) else None
     return job
 
 
@@ -146,3 +201,20 @@ class JobstreetApi:
         details = graphql_data(payload, "jobDetails")
         content = ((details or {}).get("job") or {}).get("content")
         return html_to_markdown(content) if isinstance(content, str) else None
+
+    def look_up(self, job_id: str) -> Job:
+        body = {
+            "operationName": "jobDetails",
+            "query": LOOKUP_QUERY,
+            "variables": {
+                "jobId": job_id,
+                "jobDetailsViewedCorrelationId": str(uuid.uuid4()),
+                "sessionId": str(uuid.uuid4()),
+            },
+        }
+        payload = self._client.post_json(DETAIL_URL, body, headers=DETAIL_HEADERS)
+        details = graphql_data(payload, "jobDetails")
+        job_node = details.get("job") if isinstance(details, dict) else None
+        if not isinstance(job_node, dict):
+            raise ApiError("bad_shape", "jobDetails has no job")
+        return _lookup_node_to_job(job_node)

@@ -8,6 +8,7 @@ from backend.errors import (
     DiscordNotConfiguredError,
     DiscordUnauthorizedError,
     InvalidPasswordError,
+    JobPostUnreadableError,
     McpUnavailableError,
     NotSignedInError,
     ScrapeInProgressError,
@@ -44,6 +45,7 @@ SCRAPES_TAG = "Scrapes"
 SITES_TAG = "Sites"
 CONFIG_TAG = "Config"
 DISCORD_TAG = "Discord"
+JOBS_TAG = "Jobs"
 HEALTH_TAG = "Health"
 
 OPENAPI_TAGS = [
@@ -52,6 +54,7 @@ OPENAPI_TAGS = [
     {"name": SITES_TAG, "description": "List the job sites the scraper supports"},
     {"name": CONFIG_TAG, "description": "Read and save the scraper job settings"},
     {"name": DISCORD_TAG, "description": "Discord channel settings and sending scrape results"},
+    {"name": JOBS_TAG, "description": "Read the details of one job from its link"},
     {"name": HEALTH_TAG, "description": "Liveness check for the service"},
 ]
 
@@ -396,4 +399,41 @@ READ_HEALTH_DOCS: dict[str, Any] = {
     "summary": "Health check",
     "description": "Returns ok when the service is up, no login needed",
     "responses": {200: _build_json_response("Service is up", {"status": "ok"})},
+}
+
+LOOKED_UP_JOB_EXAMPLE = {
+    "site": "jobstreet",
+    "matched_keyword": None,
+    "title": "Data Analyst",
+    "company": "PT Contoh Indonesia",
+    "company_id": "60953386",
+    "url": "https://id.jobstreet.com/id/job/12345678",
+    "location": "Central Jakarta, Jakarta, ID",
+    "salary": "Rp 6.000.000 - Rp 8.000.000 per month",
+    "salary_min": None,
+    "salary_max": None,
+    "posted_date": "2026-11-11T03:33:11.819000+00:00",
+    "posted_at": "2026-11-11T03:33:11.819000+00:00",
+    "work_type": "hybrid",
+    "employment_type": "full_time",
+    "experience_level": None,
+    "job_id": "12345678",
+    "requirements": "Bachelor degree in statistics or a related field",
+}
+
+LOOK_UP_JOB_DOCS: dict[str, Any] = {
+    "summary": "Look up a job from its link",
+    "description": (
+        "Reads one job post and returns every job field, `site` is `web` when the link is "
+        "not JobStreet, Glints or LinkedIn, `requirements` holds the description as markdown, "
+        "a field the page does not show is null"
+    ),
+    "responses": {
+        200: build_success_response("Job details", LOOKED_UP_JOB_EXAMPLE),
+        422: build_error_response(
+            "The link is not allowed, the page could not be read, or the body is not valid",
+            JobPostUnreadableError.default_message,
+        ),
+        503: SCRAPER_DOWN_RESPONSE,
+    },
 }

@@ -8,7 +8,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Scope
 
-from backend.api import auth, config, discord, scrapes, sites
+from backend.api import auth, config, discord, jobs, scrapes, sites
 from backend.api.openapi_docs import (
     API_DESCRIPTION,
     HEALTH_TAG,
@@ -37,7 +37,7 @@ HEALTH_PATH = "/health"
 HEALTH_STATUS_OK = "ok"
 UI_MOUNT_PATH = "/"
 UI_MOUNT_NAME = "ui"
-API_ROUTER_MODULES = (auth, sites, scrapes, config, discord)
+API_ROUTER_MODULES = (auth, sites, scrapes, config, discord, jobs)
 CONTENT_SECURITY_POLICY = "; ".join(
     (
         "default-src 'self'",

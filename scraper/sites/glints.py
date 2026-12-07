@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 import re
 
 from bs4 import BeautifulSoup
 
 from ..types import Job, empty_job
+from ._jsonld import find_job_posting_jsonld
 from ._markdown import html_to_markdown
 from ._next_data import extract_next_data, walk_dicts
 from .base import Scraper
@@ -29,22 +29,12 @@ def _city_name_from_hierarchical(node: dict | None) -> str | None:
 
 
 def _description_from_jsonld(html: str) -> str | None:
-    soup = BeautifulSoup(html, "lxml")
-    for tag in soup.find_all("script", attrs={"type": "application/ld+json"}):
-        if not tag.string:
-            continue
-        try:
-            payload = json.loads(tag.string)
-        except json.JSONDecodeError:
-            continue
-        for entry in payload if isinstance(payload, list) else [payload]:
-            if not isinstance(entry, dict):
-                continue
-            if entry.get("@type") != "JobPosting":
-                continue
-            description = entry.get("description")
-            if isinstance(description, str) and description.strip():
-                return html_to_markdown(description)
+    job_posting = find_job_posting_jsonld(html)
+    if job_posting is None:
+        return None
+    description = job_posting.get("description")
+    if isinstance(description, str) and description.strip():
+        return html_to_markdown(description)
     return None
 
 
